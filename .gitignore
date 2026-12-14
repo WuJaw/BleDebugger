@@ -1,0 +1,29 @@
+# Build output (dotnet / VS)
+[Bb]in/
+[Oo]bj/
+.vs/
+packages/
+_singlefile/
+*.exe
+*.pdb
+*.dll
+*.cache
+*.user
+*.suo
+*.vsidx
+*.dtbcache.v2
+
+# Logs / generated
+*.log
+build_out.txt
+log_flow.txt
+Log/
+error.log
+
+# WorkBuddy local notes (private, not for public repo)
+.workbuddy/
+
+# Windows
+Thumbs.db
+Desktop.ini
+.DS_Store
