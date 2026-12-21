@@ -8,11 +8,38 @@ namespace BleDebugger
     internal static class Program
     {
         /// <summary>
+        /// 软件版本号：从程序集 InformationalVersion 读取（源自 csproj 的 Version），
+        /// 单一真相源——以后只改 csproj 的 Version 即可，界面和日志自动同步。
+        /// </summary>
+        public static readonly string AppVersion = ReadAppVersion();
+
+        private static string ReadAppVersion()
+        {
+            try
+            {
+                var v = typeof(Program).Assembly
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                    as System.Reflection.AssemblyInformationalVersionAttribute[];
+                if (v != null && v.Length > 0 && !string.IsNullOrEmpty(v[0].InformationalVersion))
+                {
+                    string s = v[0].InformationalVersion;
+                    int plus = s.IndexOf('+');   // 去掉可能存在的 git hash 后缀
+                    return plus > 0 ? s.Substring(0, plus) : s;
+                }
+            }
+            catch { }
+            return "unknown";
+        }
+
+        /// <summary>
         /// 应用程序的主入口点。
         /// </summary>
         [STAThread]
         static void Main()
         {
+            // 独立运行日志（与 log4net 隔离）：启动即建文件，出问题直接取 logs/run_*.log 分析
+            RunLogger.Init();
+
             // 全局未捕获异常兜底：避免 Lua 线程 / TCP 接收线程 / ValueChanged 回调中
             // 的未处理异常直接让整个进程崩溃而无任何提示。
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -43,7 +70,14 @@ namespace BleDebugger
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new ConnectionFrm());
+            try
+            {
+                Application.Run(new ConnectionFrm());
+            }
+            finally
+            {
+                RunLogger.Shutdown();
+            }
         }
 
         /// <summary>
@@ -51,6 +85,7 @@ namespace BleDebugger
         /// </summary>
         private static void LogFatal(string context, Exception ex)
         {
+            RunLogger.Exception(context, ex);
             try
             {
                 string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log");

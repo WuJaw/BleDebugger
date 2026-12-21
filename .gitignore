@@ -4,6 +4,9 @@
 .vs/
 packages/
 _singlefile/
+dist/
+__pycache__/
+*.pyc
 *.exe
 *.pdb
 *.dll

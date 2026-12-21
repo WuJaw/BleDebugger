@@ -59,6 +59,9 @@ namespace BlueTooth_Connection
             this.DoubleBuffered = true;
             SetDoubleBuffered(Log_textBox);
             SetDoubleBuffered(ComboBox_Mac);
+
+            // 开机即在日志窗首行显示版本信息（便于截图反馈问题时确认版本）
+            AppendLog($"===== 蓝牙调试助手 V{Program.AppVersion} | 启动 {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====");
         }
 
         /// <summary>
@@ -338,7 +341,7 @@ namespace BlueTooth_Connection
             }
             catch (Exception ex)
             {
-                AppendLog($"Lua 引擎初始化失败: {ex.Message}");
+                AppendLog($"Lua 引擎初始化失败: {ex.Message}", level: "E");
             }
         }
 
@@ -381,7 +384,7 @@ namespace BlueTooth_Connection
         private readonly ConcurrentQueue<string> _logQueue = new ConcurrentQueue<string>();
         private System.Windows.Forms.Timer _logFlushTimer;
 
-        public void AppendLog(string message, bool addTimestamp = true)
+        public void AppendLog(string message, bool addTimestamp = true, string level = "I")
         {
             if (Log_textBox == null || Log_textBox.IsDisposed) return;
 
@@ -394,6 +397,10 @@ namespace BlueTooth_Connection
                 : $"{message}\r\n\r\n";
 
             _logQueue.Enqueue(logLine);
+            // 独立运行日志：按级别路由，便于 grep [E]/[W] 快速定位问题
+            if (level == "E") RunLogger.Error(message);
+            else if (level == "W") RunLogger.Warn(message);
+            else RunLogger.Info(message);
         }
 
         private void LogFlushTimer_Tick(object sender, EventArgs e)
@@ -438,7 +445,7 @@ namespace BlueTooth_Connection
                 catch (System.Runtime.InteropServices.COMException ex)
                 {
                     string hr = $"0x{(uint)ex.HResult:X8}";
-                    AppendLog($"启动扫描失败: {hr} {ex.Message}");
+                    AppendLog($"启动扫描失败: {hr} {ex.Message}", level: "E");
                     string tip = (uint)ex.HResult == 0x800710DF
                         ? "无法启动扫描：本机蓝牙未开启或蓝牙适配器未就绪（设备未就绪）。\n\n请先打开本机蓝牙：\n  1. 设置 → 蓝牙和设备 → 打开「蓝牙」，并关闭飞行模式；\n  2. 若已开启，重新插拔 USB 蓝牙适配器或在设备管理器中禁用/启用；\n  3. 再点击「扫描」重试。\n\n错误码: " + hr
                         : $"无法启动扫描（{hr}）。\n\n请检查本机蓝牙是否已开启、适配器是否正常，然后重试。\n\n{ex.Message}";
@@ -447,7 +454,7 @@ namespace BlueTooth_Connection
                 }
                 catch (Exception ex)
                 {
-                    AppendLog($"启动扫描失败: {ex.GetType().Name} {ex.Message}");
+                    AppendLog($"启动扫描失败: {ex.GetType().Name} {ex.Message}", level: "E");
                     MessageBox.Show($"无法启动扫描：{ex.Message}", "扫描失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
@@ -481,7 +488,7 @@ namespace BlueTooth_Connection
             var selDevice = ComboBox_Mac.SelectedItem as DeviceInfo;
             if (selDevice == null)
             {
-                AppendLog("请先选择设备再进行连接！！！");
+                AppendLog("请先选择设备再进行连接！！！", level: "W");
                 btnClose.Enabled = false;
                 BtnScan.Enabled = true;
                 btnStopScan.Enabled = false;
@@ -507,7 +514,7 @@ namespace BlueTooth_Connection
             }
             catch (FormatException)
             {
-                AppendLog("请先选择设备mac地址再进行连接！！！");
+                AppendLog("请先选择设备mac地址再进行连接！！！", level: "W");
                 btnClose.Enabled = false;
                 BtnScan.Enabled = true;
                 btnStopScan.Enabled = false;
@@ -523,21 +530,23 @@ namespace BlueTooth_Connection
                     {
                         if (asyncInfo.GetResults() == null)
                         {
-                            AppendLog("连接设备失败！！！");
+                            AppendLog("连接设备失败！！！", level: "E");
                         }
                         else
                         {
-                            AppendLog("连接设备成功！！！");
-                            Connect_Device(asyncInfo.GetResults());
                             string filname;
                             NameMac.TryGetValue(address, out filname);
+                            // 连接成功才建独立 conn 日志：设备名 + MAC
+                            RunLogger.BeginConnection(filname, selDevice.Mac);
+                            AppendLog("连接设备成功！！！");
+                            Connect_Device(asyncInfo.GetResults());
                             LogWriter.Init(filname);
                             button_send.Enabled = true;
                          }
                     }
                     else
                     {
-                        AppendLog("连接设备失败！！！");
+                        AppendLog("连接设备失败！！！", level: "E");
                     }
                 });
             };
@@ -565,7 +574,8 @@ namespace BlueTooth_Connection
                 this.BeginInvoke(new Action(() =>
                 {
                     _connectInProgress = false;
-                    AppendLog("[系统] 连接已断开！！！");
+                    AppendLog("[系统] 连接已断开！！！", level: "W");
+                    RunLogger.EndConnection();
 
                     // 关闭所有服务
                     foreach (var service in _connectedServices)
@@ -616,6 +626,8 @@ namespace BlueTooth_Connection
         {
 
             if (CurrentDevice == null) return;
+
+            RunLogger.EndConnection();   // 主动断开：先收尾连接日志
 
             // ========== 关键修复：先关闭所有 GATT 服务，再释放设备 ==========
             // 关闭 Notify/Indicate 连接
@@ -1045,7 +1057,7 @@ namespace BlueTooth_Connection
                         var services = asyncInfo.GetResults().Services;
                         if (services.Count == 0)
                         {
-                            AppendLog($"获取服务数量为{services.Count},请尝试断电后重连");
+                            AppendLog($"获取服务数量为{services.Count},请尝试断电后重连", level: "W");
                             return;
                         }
                         else
@@ -1115,7 +1127,7 @@ namespace BlueTooth_Connection
         {
             if (comboBox_notify.SelectedItem == null)
             {
-                AppendLog("未选择 Notify 特征值，无法打开 Notify");
+                AppendLog("未选择 Notify 特征值，无法打开 Notify", level: "W");
                 return;
             }
             string notify = comboBox_notify.SelectedItem.ToString();
@@ -1140,7 +1152,7 @@ namespace BlueTooth_Connection
                         GattCommunicationStatus status = asyncInfo.GetResults();
                         if (status == GattCommunicationStatus.Unreachable)
                         {
-                            AppendLog($"[{guid}]特征值不可用");
+                            AppendLog($"[{guid}]特征值不可用", level: "E");
                             notifyGatt.ValueChanged -= NotifyGatt_ValueChanged;
                             notifyGatt = null;
                         }
@@ -1186,6 +1198,9 @@ namespace BlueTooth_Connection
 
             string time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
             AppendLog($"RX ({_currentReceiveMode}): {str}");
+            // ASCII 模式下显示的是解析文本，额外补记原始 HEX 便于排查；HEX 模式已含原始值
+            if (_currentReceiveMode != CodeMode.HEX)
+                RunLogger.Write($"RX [{_currentReceiveMode}] 原始HEX: {hexStr}");
             LogWriter.Info($"[{time}] RX ({_currentReceiveMode}): {str}");
         }
         #endregion
@@ -1211,7 +1226,7 @@ namespace BlueTooth_Connection
             }
             else
             {
-                AppendLog("数据发送失败！！！");
+                AppendLog("数据发送失败！！！", level: "E");
             }
         }
 
@@ -1271,7 +1286,7 @@ namespace BlueTooth_Connection
         {
             if (comboBox_wirte.SelectedIndex == -1)
             {
-                AppendLog("请选择write属性后重试！！！");
+                AppendLog("请选择write属性后重试！！！", level: "W");
                 return -1;
             }
             string write = comboBox_wirte.SelectedItem.ToString();
@@ -1294,13 +1309,15 @@ namespace BlueTooth_Connection
                     data = HexStringToBytes(buf, out displayStr);
                     if (data == null)
                     {
-                        AppendLog("HEX 格式错误，请输入有效的十六进制数据（如：48 65 6C 6C 6F）");
+                        AppendLog("HEX 格式错误，请输入有效的十六进制数据（如：48 65 6C 6C 6F）", level: "W");
                         return -1;
                     }
                 }
 
                 // 记录发送的原始内容
                 AppendLog($"TX ({_currentSendMode}): {displayStr}");
+                if (_currentSendMode == CodeMode.ASCII)
+                    RunLogger.Write($"TX [{_currentSendMode}] 原始HEX: {BitConverter.ToString(data).Replace('-', ' ')}");
                 LogWriter.Info($"TX ({_currentSendMode}): {displayStr}");
 
                 var result = writerGatt.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(data)).Status;
@@ -1500,7 +1517,7 @@ namespace BlueTooth_Connection
                 }
                 else
                 {
-                    AppendLog($"MAC 地址格式错误: {macAddress}");
+                    AppendLog($"MAC 地址格式错误: {macAddress}", level: "W");
                     return;
                 }
 
@@ -1512,13 +1529,13 @@ namespace BlueTooth_Connection
                     }
                     else
                     {
-                        AppendLog("连接设备失败");
+                        AppendLog("连接设备失败", level: "E");
                     }
                 };
             }
             catch (Exception ex)
             {
-                AppendLog($"连接失败: {ex.Message}");
+                AppendLog($"连接失败: {ex.Message}", level: "E");
             }
         }
 
@@ -1609,17 +1626,17 @@ namespace BlueTooth_Connection
                     }
                     else
                     {
-                        AppendLog($"写入失败");
+                        AppendLog($"写入失败", level: "E");
                     }
                 }
                 else
                 {
-                    AppendLog($"未找到特征值: {charUuid}");
+                    AppendLog($"未找到特征值: {charUuid}", level: "W");
                 }
             }
             catch (Exception ex)
             {
-                AppendLog($"写入错误: {ex.Message}");
+                AppendLog($"写入错误: {ex.Message}", level: "E");
             }
         }
 
@@ -1649,7 +1666,7 @@ namespace BlueTooth_Connection
             }
             catch (Exception ex)
             {
-                AppendLog($"读取错误: {ex.Message}");
+                AppendLog($"读取错误: {ex.Message}", level: "E");
             }
             return new byte[0];
         }
@@ -1670,6 +1687,7 @@ namespace BlueTooth_Connection
         public void ResetBleState()
         {
             _connectInProgress = false;
+            RunLogger.EndConnection();   // Lua 重置断开：收尾连接日志
             // 1. 关闭 Notify
             if (notifyGatt != null)
             {
@@ -1784,7 +1802,7 @@ namespace BlueTooth_Connection
 
                 if (targetChar == null)
                 {
-                    AppendLog($"未找到特征值: {charUuid}");
+                    AppendLog($"未找到特征值: {charUuid}", level: "W");
                     return false;
                 }
 
@@ -1816,7 +1834,7 @@ namespace BlueTooth_Connection
                                 GattCommunicationStatus status = asyncInfo.GetResults();
 
                                 if (status == GattCommunicationStatus.Unreachable)
-                                    AppendLog($"[{charUuid}] {modeStr} 特征值不可用");
+                                    AppendLog($"[{charUuid}] {modeStr} 特征值不可用", level: "E");
                                 else
                                     AppendLog($"[{charUuid}] {modeStr} 已启用，开始监听！！！");
                             }
@@ -1827,7 +1845,7 @@ namespace BlueTooth_Connection
             }
             catch (Exception ex)
             {
-                AppendLog($"EnableNotify 错误: {ex.Message}");
+                AppendLog($"EnableNotify 错误: {ex.Message}", level: "E");
                 return false;
             }
         }
@@ -1864,12 +1882,12 @@ namespace BlueTooth_Connection
         {
             if (CurrentDevice == null)
             {
-                AppendLog("未连接设备，无法设置连接参数");
+                AppendLog("未连接设备，无法设置连接参数", level: "W");
                 return false;
             }
 
             AppendLog($"连接参数请求: Interval={connectionInterval}({connectionInterval * 1.25}ms), Latency={slaveLatency}, Timeout={linkTimeout * 10}ms");
-            AppendLog("当前 Windows SDK 版本不支持 PreferredConnectionParameters API，请通过设备特有的 GATT 特征写入来设置连接参数");
+            AppendLog("当前 Windows SDK 版本不支持 PreferredConnectionParameters API，请通过设备特有的 GATT 特征写入来设置连接参数", level: "W");
             return false;
         }
 
@@ -1880,7 +1898,7 @@ namespace BlueTooth_Connection
         {
             if (CurrentDevice == null)
             {
-                AppendLog("未连接设备，无法发起配对");
+                AppendLog("未连接设备，无法发起配对", level: "W");
                 return;
             }
 
@@ -1907,14 +1925,14 @@ namespace BlueTooth_Connection
                         }
                         else
                         {
-                            AppendLog($"配对异常: {asyncStatus}");
+                            AppendLog($"配对异常: {asyncStatus}", level: "E");
                         }
                     });
                 };
             }
             catch (Exception ex)
             {
-                AppendLog($"PairDevice 异常: {ex.Message}");
+                AppendLog($"PairDevice 异常: {ex.Message}", level: "E");
             }
         }
 

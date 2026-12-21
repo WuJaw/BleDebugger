@@ -175,6 +175,12 @@ namespace BleDebugger
                 Invoke(new Action(() => AppendOutput(text)));
                 return;
             }
+            // 日志只写一次（原位置在 Invoke 判断前，跨线程时会重复记两遍）
+            // [错误] 前缀的 Lua 报错路由到 ERROR，其余 INFO
+            if (text != null && text.StartsWith("[错误]"))
+                RunLogger.Error("Lua: " + text);
+            else
+                RunLogger.Info("Lua: " + text);
             outputTextBox.AppendText(text + Environment.NewLine);
             outputTextBox.SelectionStart = outputTextBox.TextLength;
             outputTextBox.ScrollToCaret();
