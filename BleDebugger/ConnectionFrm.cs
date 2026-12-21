@@ -60,6 +60,9 @@ namespace BlueTooth_Connection
             SetDoubleBuffered(Log_textBox);
             SetDoubleBuffered(ComboBox_Mac);
 
+            // 标题栏版本统一从程序集读取（覆盖 Designer 里写死的旧版本号）
+            this.Text = $"蓝牙调试助手 V{Program.AppVersion}";
+
             // 开机即在日志窗首行显示版本信息（便于截图反馈问题时确认版本）
             AppendLog($"===== 蓝牙调试助手 V{Program.AppVersion} | 启动 {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====");
         }

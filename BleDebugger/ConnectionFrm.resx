@@ -118,22 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Log_textBox.Text" xml:space="preserve">
-    <value> V1.0 徐总代码copy 而来。
-
- V1.1 极大提高扫描效率，及链接成功率。
-
- V1.2 固定在最上层，异常闪退问题修复。
-
- V1.3 尾部带回车换行认定为ASCII 数据(此条已经删除，以后面通信方式决定)
-
- V1.4   添加下发数据功能；添加AES128-CBC-PKCS7加密方式；发送按钮右边下拉框通信方式
-先选择方式再输入内容，否则可能出现乱码。
-
- V1.5  修改布局，添加lua 脚本支持，使用workbuddy 优化内容。编码删除其他选择，认定只有ASCII 和HEX 两种格式,
-其他功能使用Lua 脚本进行扩展
-
-
-</value>
+    <value></value>
   </data>
   <assembly alias="System.Drawing" name="System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
   <data name="$this.Icon" type="System.Drawing.Icon, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
