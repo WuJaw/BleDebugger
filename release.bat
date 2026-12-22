@@ -15,7 +15,7 @@ copy /y dist\BleDebugger.exe BleDebugger.exe >nul
 if errorlevel 1 goto fail
 
 echo [3/3] 发布到 GitHub Release...
-"C:\Users\wuergou\AppData\Local\Programs\Python\Python38\python.exe" publish_release.py
+"C:\Users\wuergou\AppData\Local\Programs\Python\Python38\python.exe" python\publish_release.py
 if errorlevel 1 goto fail
 
 echo.

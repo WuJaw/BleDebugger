@@ -14,7 +14,7 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                   "BleDebugger使用说明书与操作手册.docx")
+                   "..", "DOCX", "BleDebugger使用说明书与操作手册.docx")
 
 doc = Document()
 

@@ -13,8 +13,9 @@ import os, sys, json, re, getpass, subprocess, urllib.request, urllib.error
 
 REPO = 'WuJaw/BleDebugger'
 HERE = os.path.dirname(os.path.abspath(__file__))
-CSPROJ = os.path.join(HERE, 'BleDebugger', 'BleDebugger.csproj')
-DEFAULT_EXE = os.path.join(HERE, 'BleDebugger.exe')
+ROOT = os.path.dirname(HERE)
+CSPROJ = os.path.join(ROOT, 'BleDebugger', 'BleDebugger.csproj')
+DEFAULT_EXE = os.path.join(ROOT, 'BleDebugger.exe')
 ASSET_NAME = 'BleDebugger.exe'
 
 RELEASE_BODY = """蓝牙调试助手 BleDebugger v%s
