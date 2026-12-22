@@ -1,5 +1,5 @@
-# Node deps (Lua 手册生成器)
-node_modules/
+# 文档生成中间产物
+DOCX/lua_manual_unpacked/
 
 # Build output (dotnet / VS)
 [Bb]in/

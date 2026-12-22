@@ -575,6 +575,6 @@ add_code(doc, 'while true do delay(1000) end')
 
 # 保存
 out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "DOCX", "Lua手册_new.docx")
+                        "..", "DOCX", "Lua手册.docx")
 doc.save(out_path)
 print(f"Lua手册.docx 已保存: {out_path}")
