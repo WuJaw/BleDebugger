@@ -594,6 +594,7 @@ const doc = new Document({
 });
 
 Packer.toBuffer(doc).then(buffer => {
-  fs.writeFileSync(r"C:\Users\wuergou\Desktop\BleDebugger\BleDebugger\bin\Debug\net8.0-windows10.0.17763.0\DOCX\Lua手册.docx", buffer);
+  const path = require('path');
+  fs.writeFileSync(path.join(__dirname, '..', 'DOCX', 'Lua手册.docx'), buffer);
   console.log("Lua手册.docx 已生成");
 });

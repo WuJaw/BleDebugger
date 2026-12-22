@@ -1,8 +1,10 @@
 import zipfile
 import os
 
-src = r"C:\Users\wuergou\Desktop\BleDebugger\BleDebugger\bin\Debug\net8.0-windows10.0.17763.0\DOCX\Lua手册.docx"
-dst = r"C:\Users\wuergou\Desktop\BleDebugger\lua_manual_unpacked"
+HERE = os.path.dirname(os.path.abspath(__file__))
+DOCX = os.path.join(HERE, "..", "DOCX")
+src = os.path.join(DOCX, "Lua手册_new.docx")
+dst = os.path.join(DOCX, "lua_manual_unpacked")
 os.makedirs(dst, exist_ok=True)
 
 with zipfile.ZipFile(src) as z:

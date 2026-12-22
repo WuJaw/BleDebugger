@@ -1,4 +1,5 @@
 """生成 BleDebugger Lua 手册"""
+import os
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -573,6 +574,7 @@ gap(doc)
 add_code(doc, 'while true do delay(1000) end')
 
 # 保存
-out_path = r"C:\Users\wuergou\Desktop\BleDebugger\Lua手册_new.docx"
+out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "..", "DOCX", "Lua手册_new.docx")
 doc.save(out_path)
 print(f"Lua手册.docx 已保存: {out_path}")

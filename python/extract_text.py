@@ -1,9 +1,14 @@
 import xml.etree.ElementTree as ET
 import re
+import os
 
 ns = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
 
-tree = ET.parse(r'C:\Users\wuergou\Desktop\BleDebugger\lua_manual_unpacked\word\document.xml')
+HERE = os.path.dirname(os.path.abspath(__file__))
+DOCX = os.path.join(HERE, "..", "DOCX")
+INPUT_XML = os.path.join(DOCX, "lua_manual_unpacked", "word", "document.xml")
+
+tree = ET.parse(INPUT_XML)
 root = tree.getroot()
 
 paragraphs = []
@@ -16,7 +21,7 @@ for para in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/
     if line.strip():
         paragraphs.append(line)
 
-with open(r'C:\Users\wuergou\Desktop\BleDebugger\lua_manual_current.txt', 'w', encoding='utf-8') as f:
+with open(os.path.join(DOCX, 'lua_manual_current.txt'), 'w', encoding='utf-8') as f:
     f.write('\n'.join(paragraphs))
 
 print(f"Extracted {len(paragraphs)} paragraphs")
