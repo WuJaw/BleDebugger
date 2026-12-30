@@ -9,7 +9,7 @@ using System.Text;
 namespace BleDebugger
 {
     /// <summary>
-    /// 独立运行日志：与 log4net 完全隔离，程序启动即写，逐条实时落盘。
+    /// 程序启动时打开会话日志并逐条写入。
     ///
     /// 双通道：
     ///   session 日志 —— 全局事件（启动/扫描/异常/未连接操作），一天一个目录，

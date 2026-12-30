@@ -37,7 +37,7 @@ namespace BleDebugger
         [STAThread]
         static void Main()
         {
-            // 独立运行日志（与 log4net 隔离）：启动即建文件，出问题直接取 logs/run_*.log 分析
+            // 启动时创建会话日志，存放在 logs 日期目录下。
             RunLogger.Init();
 
             // 全局未捕获异常兜底：避免 ValueChanged 回调中

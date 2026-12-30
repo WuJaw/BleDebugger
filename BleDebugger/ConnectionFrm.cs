@@ -14,7 +14,6 @@ using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Foundation;
 using Windows.Security.Cryptography;
-using WindowsFormsApp1;
 using System.Security.Cryptography;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -474,7 +473,6 @@ namespace BlueTooth_Connection
                             RunLogger.BeginConnection(filname, selDevice.Mac);
                             AppendLog("连接设备成功！！！");
                             Connect_Device(asyncInfo.GetResults());
-                            LogWriter.Init(filname);
                             button_send.Enabled = true;
                          }
                     }
@@ -685,7 +683,7 @@ namespace BlueTooth_Connection
                             EventArgProcess(eventArgs);
                     }
                     if (eventArgsQueue.Count > 10000)
-                        LogWriter.Info("eventArgsQueue队列累计超过10000");
+                        RunLogger.Warn("eventArgsQueue队列累计超过10000");
                     // 让出 CPU，避免扫描线程 100% 空转占满一个核心
                     Thread.Sleep(1);
                 }
@@ -1122,12 +1120,10 @@ namespace BlueTooth_Connection
                 str = hexStr;
             }
 
-            string time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
             AppendLog($"RX ({_currentReceiveMode}): {str}");
             // ASCII 模式下显示的是解析文本，额外补记原始 HEX 便于排查；HEX 模式已含原始值
             if (_currentReceiveMode != CodeMode.HEX)
                 RunLogger.Write($"RX [{_currentReceiveMode}] 原始HEX: {hexStr}");
-            LogWriter.Info($"[{time}] RX ({_currentReceiveMode}): {str}");
         }
         #endregion
 
@@ -1244,7 +1240,6 @@ namespace BlueTooth_Connection
                 AppendLog($"TX ({_currentSendMode}): {displayStr}");
                 if (_currentSendMode == CodeMode.ASCII)
                     RunLogger.Write($"TX [{_currentSendMode}] 原始HEX: {BitConverter.ToString(data).Replace('-', ' ')}");
-                LogWriter.Info($"TX ({_currentSendMode}): {displayStr}");
 
                 var result = writerGatt.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(data)).Status;
                 if (result != Windows.Foundation.AsyncStatus.Started)
