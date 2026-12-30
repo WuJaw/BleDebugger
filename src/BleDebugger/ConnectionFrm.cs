@@ -57,6 +57,67 @@ namespace BlueTooth_Connection
 
             // 开机即在日志窗首行显示版本信息（便于截图反馈问题时确认版本）
             AppendLog($"===== 蓝牙调试助手 V{Program.AppVersion} | 启动 {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====");
+            AppendLog("版本记录\r\n"
+                + "v1.0.2  改善 CLI GATT 连接重试，成功和失败分别记录。发布包使用本机 .NET 8。\r\n"
+                + "v1.0.1  新增检查更新。原生 CLI 支持扫描、GATT 发现、读写和通知。统一使用 RunLogger。\r\n"
+                + "v1.0.0  新增独立会话与设备连接日志，标题栏显示版本。", addTimestamp: false);
+        }
+
+        private async void BtnUpdate_Click(object sender, EventArgs e)
+        {
+            btnUpdate.Enabled = false;
+            btnUpdate.Text = "检查中…";
+            string staged = null;
+            try
+            {
+                var release = await AppUpdate.CheckAsync();
+                if (IsDisposed || Disposing) return;
+                if (!Version.TryParse(Program.AppVersion, out var current))
+                    throw new InvalidOperationException("无法读取当前版本。");
+                if (release.Version <= current)
+                {
+                    MessageBox.Show(this, $"当前 v{current}，最新公开版本 v{release.Version}。没有可用更新。", "检查更新");
+                    return;
+                }
+
+                if (release.PageOnly || release.Digest == null || release.Size <= 0)
+                {
+                    var open = MessageBox.Show(this,
+                        $"发现 v{release.Version}，暂时无法取得附件校验信息。是否打开 GitHub 发布页？",
+                        "检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (open == DialogResult.Yes)
+                        Process.Start(new ProcessStartInfo(AppUpdate.ReleasePage) { UseShellExecute = true });
+                    return;
+                }
+
+                var answer = MessageBox.Show(this,
+                    $"发现 v{release.Version}（当前 v{current}）。下载并重启后，当前蓝牙连接会断开。\r\n\r\n{release.Notes}",
+                    "检查更新", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                if (answer != DialogResult.Yes) return;
+
+                btnUpdate.Text = "下载中…";
+                AppendLog($"正在下载 BleDebugger v{release.Version}…");
+                staged = await AppUpdate.DownloadAsync(release);
+                if (IsDisposed || Disposing) return;
+                AppUpdate.RestartWith(staged);
+                staged = null;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                if (IsDisposed || Disposing) return;
+                AppendLog($"更新失败：{ex.Message}", level: "W");
+                MessageBox.Show(this, ex.Message, "检查更新", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                AppUpdate.TryDelete(staged);
+                if (!IsDisposed && !Disposing)
+                {
+                    btnUpdate.Text = "更新";
+                    btnUpdate.Enabled = true;
+                }
+            }
         }
 
         /// <summary>
@@ -367,7 +428,7 @@ namespace BlueTooth_Connection
         {
             if (Watcher == null) return;
             // Watcher.Start() 在蓝牙 radio 未就绪时会抛 COMException(0x800710DF 设备未就绪)，
-            // 原先无保护 → 走 Program.cs 的全局 ThreadException 弹通用异常框并写 error.log。
+            // 原先无保护 → 走 Program.cs 的全局 ThreadException 弹通用异常框并写 logs/error.log。
             // 这里就地捕获并给出可操作提示；失败时界面状态原样保留，方便开蓝牙后直接重试。
             if (Watcher.Status != BluetoothLEAdvertisementWatcherStatus.Started)
             {
@@ -461,23 +522,23 @@ namespace BlueTooth_Connection
                 {
                     if (asyncStatus == AsyncStatus.Completed)
                     {
-                        if (asyncInfo.GetResults() == null)
+                        var device = asyncInfo.GetResults();
+                        if (device == null)
                         {
+                            RunLogger.RecordConnectionResult(selDevice.Mac, false, "Windows 未返回设备");
                             AppendLog("连接设备失败！！！", level: "E");
                         }
                         else
                         {
                             string filname;
                             NameMac.TryGetValue(address, out filname);
-                            // 连接成功才建独立 conn 日志：设备名 + MAC
-                            RunLogger.BeginConnection(filname, selDevice.Mac);
-                            AppendLog("连接设备成功！！！");
-                            Connect_Device(asyncInfo.GetResults());
+                            Connect_Device(device, filname, selDevice.Mac);
                             button_send.Enabled = true;
                          }
                     }
                     else
                     {
+                        RunLogger.RecordConnectionResult(selDevice.Mac, false, $"获取蓝牙设备失败：{asyncStatus}");
                         AppendLog("连接设备失败！！！", level: "E");
                     }
                 });
@@ -960,7 +1021,7 @@ namespace BlueTooth_Connection
         #endregion
 
         #region 读取蓝牙BLE特征值
-        private void Connect_Device(BluetoothLEDevice device)
+        private void Connect_Device(BluetoothLEDevice device, string deviceName, string mac)
         {
             // 防止并发重复调用
             if (_connectInProgress) return;
@@ -979,14 +1040,18 @@ namespace BlueTooth_Connection
                         _connectInProgress = false;
                         CurrentDevice = device;
 
-                        var services = asyncInfo.GetResults().Services;
-                        if (services.Count == 0)
+                        var result = asyncInfo.GetResults();
+                        var services = result.Services;
+                        if (result.Status != GattCommunicationStatus.Success || services == null || services.Count == 0)
                         {
-                            AppendLog($"获取服务数量为{services.Count},请尝试断电后重连", level: "W");
+                            string detail = $"GATT 服务发现失败：{result.Status}，服务数 {services?.Count ?? 0}";
+                            RunLogger.RecordConnectionResult(mac, false, detail);
+                            AppendLog(detail, level: "W");
                             return;
                         }
-                        else
-                            AppendLog($"连接成功,获取服务数量: " + services.Count);
+                        RunLogger.BeginConnection(deviceName, mac);
+                        RunLogger.RecordConnectionResult(mac, true, $"发现 {services.Count} 个 GATT 服务");
+                        AppendLog($"连接成功,获取服务数量: " + services.Count);
                         List<string> addresses = new List<string>();
                         foreach (GattDeviceService ser in services)
                         {
@@ -998,6 +1063,7 @@ namespace BlueTooth_Connection
                     else
                     {
                         _connectInProgress = false;
+                        RunLogger.RecordConnectionResult(mac, false, $"GATT 服务发现失败：{asyncStatus}");
                     }
                 });
             };

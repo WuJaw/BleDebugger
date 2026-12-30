@@ -49,7 +49,7 @@ namespace BleDebugger
                 LogFatal("UI 线程未处理异常", e.Exception);
                 MessageBox.Show(
                     "捕获到 UI 线程异常：\n" + (e.Exception?.Message ?? "未知错误") +
-                    "\n\n程序已尝试继续运行，详细错误见 error.log。",
+                    "\n\n程序已尝试继续运行，详细错误见 logs/error.log。",
                     "未捕获异常", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
 
@@ -62,7 +62,7 @@ namespace BleDebugger
                 {
                     MessageBox.Show(
                         "捕获到致命异常：\n" + (ex?.Message ?? "未知错误") +
-                        "\n\n程序可能已处于不稳定状态，建议保存工作后重启。详细错误见 error.log。",
+                        "\n\n程序可能已处于不稳定状态，建议保存工作后重启。详细错误见 logs/error.log。",
                         "致命异常", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 catch { }
@@ -81,14 +81,16 @@ namespace BleDebugger
         }
 
         /// <summary>
-        /// 将致命异常写入程序目录下的 error.log（不依赖 UI 线程）
+        /// 将致命异常写入 logs/error.log（不依赖 UI 线程）
         /// </summary>
         private static void LogFatal(string context, Exception ex)
         {
             RunLogger.Exception(context, ex);
             try
             {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log");
+                string logDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");
+                Directory.CreateDirectory(logDir);
+                string path = Path.Combine(logDir, "error.log");
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine("========== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " ==========");
                 sb.AppendLine("上下文: " + context);

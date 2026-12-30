@@ -212,6 +212,16 @@
             // 
             // mainPanel
             // 
+            btnUpdate = new Button();
+            btnUpdate.Font = new Font("黑体", 9.5F);
+            btnUpdate.Location = new Point(704, 8);
+            btnUpdate.Name = "btnUpdate";
+            btnUpdate.Size = new Size(70, 25);
+            btnUpdate.TabIndex = 44;
+            btnUpdate.Text = "更新";
+            btnUpdate.UseVisualStyleBackColor = true;
+            btnUpdate.Click += BtnUpdate_Click;
+            mainPanel.Controls.Add(btnUpdate);
             mainPanel.Controls.Add(comboBox_code);
             mainPanel.Controls.Add(button2);
             mainPanel.Controls.Add(btnClose);
@@ -282,5 +292,6 @@
         private System.Windows.Forms.TextBox txtFilter;
         private System.Windows.Forms.Button button2;
         private System.Windows.Forms.ComboBox comboBox_code;
+        private Button btnUpdate;
     }
 }

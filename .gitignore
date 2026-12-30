@@ -1,6 +1,3 @@
-# 文档生成中间产物
-DOCX/lua_manual_unpacked/
-
 # Build output (dotnet / VS)
 [Bb]in/
 [Oo]bj/

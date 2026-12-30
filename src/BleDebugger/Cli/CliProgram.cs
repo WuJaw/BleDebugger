@@ -8,6 +8,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
 using Windows.Storage.Streams;
+using BleDebugger;
 
 namespace BlueTooth_Connection
 {
@@ -18,6 +19,22 @@ namespace BlueTooth_Connection
             ?? "unknown";
 
         public static int Main(string[] args)
+        {
+            RunLogger.Init(cli: true);
+            try
+            {
+                RunLogger.Info($"CLI 命令：{(args?.Length > 0 ? args[0] : "(无)")}");
+                int code = Run(args);
+                RunLogger.Info($"CLI 退出码：{code}");
+                return code;
+            }
+            finally
+            {
+                RunLogger.Shutdown();
+            }
+        }
+
+        private static int Run(string[] args)
         {
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
 
@@ -49,6 +66,7 @@ namespace BlueTooth_Connection
                     case "notify":
                         return CmdGatt(args[0], Slice(args, 1));
                     default:
+                        RunLogger.Warn("未知命令: " + args[0]);
                         Console.Error.WriteLine("未知命令: " + args[0]);
                         PrintHelp();
                         return 2;
@@ -56,6 +74,7 @@ namespace BlueTooth_Connection
             }
             catch (Exception ex)
             {
+                RunLogger.Exception("CLI 未处理异常", ex);
                 Console.Error.WriteLine("未处理异常: " + ex.Message);
                 return 1;
             }
@@ -89,6 +108,7 @@ namespace BlueTooth_Connection
 
         private static int ArgError(string message)
         {
+            RunLogger.Warn("参数错误: " + message);
             Console.Error.WriteLine("参数错误: " + message);
             return 2;
         }
@@ -254,11 +274,16 @@ namespace BlueTooth_Connection
             }
 
             Console.Error.WriteLine(string.Format(CultureInfo.InvariantCulture, "[scan] 共发现 {0} 个设备（{1:0.#} 秒）", seenOrder.Count, timeoutSec));
+            RunLogger.Info($"扫描完成，发现 {seenOrder.Count} 个设备");
             return 0;
         }
 
         private static CliBleBackend CreateBackend() =>
-            new CliBleBackend(message => Console.Error.WriteLine("[ble] " + message));
+            new CliBleBackend(message =>
+            {
+                RunLogger.Info(message);
+                Console.Error.WriteLine("[ble] " + message);
+            });
 
         private static int CmdGatt(string command, string[] args)
         {
@@ -306,7 +331,12 @@ namespace BlueTooth_Connection
             using var backend = CreateBackend();
             backend.ConnectDevice(args[0]);
             var characteristics = backend.GetCharacteristicsInfo();
-            if (!backend.IsDeviceConnected && characteristics.Count == 0) return 1;
+            bool connected = backend.IsDeviceConnected || characteristics.Count > 0;
+            RunLogger.RecordConnectionResult(args[0], connected, connected
+                ? $"发现 {characteristics.Count} 个 GATT 特征"
+                : "连接或 GATT 服务发现失败，详见会话日志");
+            if (!connected) return 1;
+            RunLogger.BeginConnection(null, args[0]);
             if (command == "gatt")
                 foreach (var item in characteristics)
                     Console.WriteLine(JsonSerializer.Serialize(new { service = item.serviceUuid, characteristic = item.charUuid, properties = item.props.ToString() }, JsonOpts));
@@ -320,6 +350,7 @@ namespace BlueTooth_Connection
                     || characteristics.FindAll(item => Guid.Parse(item.charUuid) == characteristic).Count != 1)
                 {
                     Console.Error.WriteLine("读取特征不存在或 UUID 不唯一");
+                    RunLogger.Warn("读取特征不存在或 UUID 不唯一");
                     return 1;
                 }
                 var data = backend.ReadData(args[1], args[2]);
@@ -329,7 +360,12 @@ namespace BlueTooth_Connection
 
             if (command == "notify")
             {
-                backend.SetNotifyCallback(data => Console.WriteLine(Convert.ToHexString(data)));
+                backend.SetNotifyCallback(data =>
+                {
+                    string hex = Convert.ToHexString(data);
+                    RunLogger.Info("Notify RX: " + hex);
+                    Console.WriteLine(hex);
+                });
                 if (!backend.EnableNotify(args[1], false)) return 1;
             }
             foreach (var write in writes)

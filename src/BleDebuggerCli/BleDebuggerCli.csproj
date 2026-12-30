@@ -7,10 +7,10 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
-    <ProductVersion>1.0.1</ProductVersion>
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
+    <ProductVersion>1.0.2</ProductVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>蓝牙调试助手 BleDebugger 命令行版</AssemblyTitle>
     <Product>蓝牙调试助手 BleDebugger</Product>
@@ -22,6 +22,7 @@
   <!-- 复用 GUI 项目的 BLE 核心源码（这些文件不依赖 WinForms），避免复制粘贴两份实现 -->
   <ItemGroup>
     <Compile Include="..\BleDebugger\IBleBackend.cs" Link="Shared\IBleBackend.cs" />
+    <Compile Include="..\BleDebugger\RunLogger.cs" Link="Shared\RunLogger.cs" />
     <Compile Include="..\BleDebugger\Cli\CliBleBackend.cs" Link="Cli\CliBleBackend.cs" />
     <Compile Include="..\BleDebugger\Cli\CliProgram.cs" Link="Cli\CliProgram.cs" />
   </ItemGroup>

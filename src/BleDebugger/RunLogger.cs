@@ -25,6 +25,7 @@ namespace BleDebugger
         private static readonly object _lock = new object();
         private static bool _ready;
         private static int _pid;
+        private static bool _cli;
         private static string _dayDir;
         private static DateTime _lastExistCheck = DateTime.MinValue;
         private const double EXIST_CHECK_INTERVAL_SEC = 1.0;
@@ -56,7 +57,7 @@ namespace BleDebugger
         }
 
         /// <summary>程序启动时调用一次；重复调用无副作用。</summary>
-        public static void Init()
+        public static void Init(bool cli = false)
         {
             lock (_lock)
             {
@@ -64,10 +65,13 @@ namespace BleDebugger
                 try
                 {
                     _pid = Process.GetCurrentProcess().Id;
+                    _cli = cli;
                     string baseDir = AppDomain.CurrentDomain.BaseDirectory;
                     _dayDir = Path.Combine(baseDir, "logs", DateTime.Now.ToString("yyyy-MM-dd"));
                     Directory.CreateDirectory(_dayDir);
-                    _sessionPath = Path.Combine(_dayDir, "session_" + DateTime.Now.ToString("HHmmss") + ".log");
+                    string stamp = DateTime.Now.ToString("HHmmss");
+                    string session = _cli ? $"cli_session_{stamp}_{_pid}.log" : $"session_{stamp}.log";
+                    _sessionPath = Path.Combine(_dayDir, session);
                     OpenSession();
                     _ready = true;
                     _lastExistCheck = DateTime.Now;
@@ -113,6 +117,7 @@ namespace BleDebugger
                     string stamp = now.ToString("yyyyMMdd_HHmmss");
                     string file = string.Format("conn_{0}_{1}_{2}_{3:00}.log",
                                                 safeName, macNoSep, stamp, _connSeq);
+                    if (_cli) file = $"cli_{Path.GetFileNameWithoutExtension(file)}_{_pid}.log";
                     _connBase = Path.Combine(_dayDir, Path.GetFileNameWithoutExtension(file));
                     _connPart = 1;
                     _connPath = _connBase + ".log";
@@ -130,6 +135,27 @@ namespace BleDebugger
         public static void EndConnection()
         {
             lock (_lock) { EndConnectionNoLock(); }
+        }
+
+        public static void RecordConnectionResult(string mac, bool connected, string detail)
+        {
+            lock (_lock)
+            {
+                if (!_ready) return;
+                try
+                {
+                    var now = DateTime.Now;
+                    var directory = Path.Combine(AppContext.BaseDirectory, "logs", now.ToString("yyyy-MM-dd"));
+                    Directory.CreateDirectory(directory);
+                    var result = connected ? "success" : "failed";
+                    var file = Path.Combine(directory, (_cli ? "cli_" : "gui_") + $"connection_{result}.log");
+                    string line = $"[{now:yyyy-MM-dd HH:mm:ss.fff}] PID={_pid} MAC={SanitizeMac(mac)} {detail}";
+                    File.AppendAllText(file, line.Replace('\r', ' ').Replace('\n', ' ') + Environment.NewLine,
+                        new UTF8Encoding(false));
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         private static void EndConnectionNoLock()

@@ -2,7 +2,7 @@
 
 ## 完整说明书与操作手册
 
-> 软件版本：BleDebugger v1.0.1  
+> 软件版本：BleDebugger v1.0.2
 > 适用平台：Windows 10 / Windows 11（需蓝牙 BLE 支持）  
 > 文档生成日期：2026-08-24
 
@@ -32,23 +32,29 @@ BleDebugger 是一款运行在 Windows 桌面上的低功耗蓝牙（BLE）设�
 | ---- | -------------------------------------------------------------------------------- |
 | 操作系统 | Windows 10 或 Windows 11（依赖 Windows.Devices.Bluetooth，需 Windows 10 SDK 17763 及以上） |
 | 硬件   | 支持蓝牙低功耗（BLE）的蓝牙适配器，并已开启                                                          |
-| 运行时  | .NET 8 运行时（若程序以自包含方式发布则无需单独安装）                                                   |
+| 运行时  | GUI 需要 x64 .NET 8 Desktop Runtime，CLI 需要 x64 .NET 8 Runtime |
 | 蓝牙权限 | 系统设置中已开启蓝牙，且允许应用访问蓝牙                                                             |
-| 防火墙  | 使用 TCP 桥接时，需允许程序通过防火墙的入站端口                                                       |
 
 ### 2.2 程序目录结构
 
 | 路径              | 说明                                       |
 | --------------- | ---------------------------------------- |
-| BleDebugger.exe | 主程序                                      |
-| logs/ 目录        | RunLogger 按日期保存会话日志和设备连接日志 |
-| error.log       | 全局未捕获异常记录（位于程序运行目录）                      |
+| `BleDebugger.exe` / `BleDebuggerCli.exe` | 根目录中的 GUI 和 CLI |
+| `src/BleDebugger/` / `src/BleDebuggerCli/` | GUI 源码与 CLI 项目 |
+| `tools/` | 发布脚本和使用说明 |
+| `skills/` | 蓝牙调试用例 |
+| `logs/` | 按日期保存会话和设备连接日志，CLI 文件以 `cli_` 开头 |
+| `logs/error.log` | GUI 全局未捕获异常记录 |
+
+连接结果按日期写入 `gui_connection_success.log`、`gui_connection_failed.log`，CLI 则用 `cli_connection_success.log`、`cli_connection_failed.log`。设备数据仍写入对应的连接日志。
+
+在仓库根目录运行 `release.bat --build-only` 可本地打包，两个 EXE 都输出到根目录。运行 `release.bat` 会继续发布到 GitHub。
 
 ---
 
 ## 三、主界面详解（ConnectionFrm）
 
-主界面分为三块：顶部工具栏、中部日志框、底部发送区。窗口标题为"BleDebugger v1.0.1"，固定大小、不可最大化。
+主界面分为三块：顶部工具栏、中部日志框、底部发送区。窗口标题为"BleDebugger v1.0.2"，固定大小、不可最大化。
 
 ### 3.1 顶部工具栏（从左到右）
 
@@ -111,7 +117,7 @@ BleDebugger 是一款运行在 Windows 桌面上的低功耗蓝牙（BLE）设�
 
 - 主窗口日志框：所有操作、收发数据、错误提示都会在此显示，便于实时观察。
 - RunLogger 将会话与连接日志写入 `logs/yyyy-MM-dd/`，连接日志文件名包含设备名与 MAC。
-- 全局异常兜底：Notify 回调中任何未捕获异常，不再直接带走整个进程，而是写入程序运行目录的 error.log 并弹窗提示。遇到崩溃先看 error.log 即可定位根因。
+- GUI 全局异常处理会将错误详情写入 `logs/error.log` 并弹窗提示。
 
 ---
 
@@ -132,7 +138,7 @@ BleDebugger 是一款运行在 Windows 桌面上的低功耗蓝牙（BLE）设�
 | 连接后 Write/Notify 下拉为空，或服务数 0 | 设备 GATT 尚未就绪。日志会提示"请尝试断电后重连"，设备重新上电后再连即可                                        |
 | 点击连接后软件卡死无响应                 | 旧版本 Notify 死循环导致；当前版本已修复（设备不可达时不再在 UI 线程无限自旋）。若仍卡，检查是否已有其他 BleDebugger 实例锁定 exe |
 | HEX 发送报"格式错误"                | 检查十六进制长度是否为偶数，且只包含 0-9 A-F（大小写均可），分隔符仅可为空格/逗号/冒号/横杠                             |
-| 程序异常退出                       | 查看程序目录 error.log，其中记录了未捕获异常的堆栈                                                  |
+| 程序异常退出                       | 查看 `logs/error.log` 中的异常堆栈 |
 
 ---
 
@@ -144,7 +150,7 @@ BleDebugger 是一款运行在 Windows 桌面上的低功耗蓝牙（BLE）设�
 
 ### 健壮性修复
 
-- **全局未捕获异常兜底**：新增 ThreadException / UnhandledException 处理，异常写入 error.log 并弹窗。
+- **全局未捕获异常处理**通过 ThreadException 和 UnhandledException 将异常写入 `logs/error.log`。
 - **Notify 空选择 NRE**：未选择特征时不再抛出 NullReferenceException。
 - **扫描线程忙等 + 广播风暴**：恢复线程让出 CPU，并对 UI 刷新做 250ms 限流，避免高负载下界面卡顿。
 - **TcpBridge 客户端清理**：修复重复删除后 Close 导致的空引用。

@@ -5,6 +5,7 @@ description: Maintain the BleDebugger C# WinForms and native BLE CLI projects, i
 
 # BleDebugger engineering
 
+- The GUI and CLI projects live in `src/BleDebugger` and `src/BleDebuggerCli`. Use `release.bat --build-only` to package both EXEs into the repository root. The publishing script and manual live under `tools`.
 - Keep BLE callbacks and background work off the WinForms UI thread. Marshal UI updates with `BeginInvoke` and dispose scanners, GATT objects, timers, and cancellation tokens on shutdown.
 - Use the native CLI for device workflows. Run its help to inspect scan, GATT discovery, read, write, and notify commands.
 - Keep CLI and GUI behavior aligned when changing the BLE backend.

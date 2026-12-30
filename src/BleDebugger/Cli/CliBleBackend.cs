@@ -249,9 +249,12 @@ namespace BlueTooth_Connection
                 };
 
                 if (!done.Wait(timeoutMs))
+                {
+                    try { op.Cancel(); } catch (Exception) { }
                     throw new TimeoutException(what + " 超时（" + timeoutMs + "ms）");
+                }
 
-                if (finalStatus != AsyncStatus.Completed)
+                if (finalStatus != AsyncStatus.Completed || error != null)
                     throw new InvalidOperationException(what + " 失败: " + (error != null ? error.Message : finalStatus.ToString()));
 
                 return result;
@@ -270,19 +273,30 @@ namespace BlueTooth_Connection
 
             StopScanBle();
 
-            try
+            const int attempts = 3;
+            for (int attempt = 1; attempt <= attempts; attempt++)
             {
-                var device = WaitFor(BluetoothLEDevice.FromBluetoothAddressAsync(address), 15000, "连接设备");
-                if (device == null)
+                try
                 {
-                    Log("连接设备失败: " + macAddress);
-                    return;
+                    var device = WaitFor(BluetoothLEDevice.FromBluetoothAddressAsync(address), 15000, "连接设备");
+                    if (device == null)
+                        Log("Windows 未返回蓝牙设备: " + macAddress);
+                    else
+                        DiscoverDevice(device);
+                    if (_connectionEstablished) return;
                 }
-                DiscoverDevice(device);
-            }
-            catch (Exception ex)
-            {
-                Log("连接失败: " + ex.Message);
+                catch (Exception ex)
+                {
+                    Log("连接失败: " + ex.Message);
+                }
+
+                CleanupConnection();
+                if (attempt < attempts)
+                {
+                    int delayMs = 1000 * attempt;
+                    Log($"第 {attempt}/{attempts} 次连接失败，等待 {delayMs}ms 后重试 {macAddress}");
+                    Thread.Sleep(delayMs);
+                }
             }
         }
 
@@ -299,7 +313,7 @@ namespace BlueTooth_Connection
 
             try
             {
-                var svcResult = WaitFor(device.GetGattServicesAsync(), 15000, "获取 GATT 服务");
+                var svcResult = WaitFor(device.GetGattServicesAsync(BluetoothCacheMode.Uncached), 20000, "获取 GATT 服务");
                 if (svcResult.Status != GattCommunicationStatus.Success)
                 {
                     Log("获取服务失败: " + svcResult.Status);
