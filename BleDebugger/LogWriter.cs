@@ -1,5 +1,6 @@
 ﻿using log4net;
 using log4net.Config;
+using log4net.Repository;
 using System;
 using System.IO;
 using System.Xml;
@@ -12,6 +13,8 @@ namespace WindowsFormsApp1
     public static class LogWriter
     {
         private static ILog logger;
+        private const string RepositoryName = "Iot.Web";
+        private const string EmbeddedConfigName = "log4net.config";
 
         static LogWriter()
         {
@@ -33,17 +36,45 @@ namespace WindowsFormsApp1
             }
         }
 
+        /// <summary>
+        /// 初始化 log4net 日志。
+        /// 幂等：仓库已存在时复用，不会重复 CreateRepository。
+        /// 优先读 exe 同级目录 log4net.config，缺失时回退程序集内嵌资源（单文件发布兜底）。
+        /// 初始化失败不影响主流程（TX/RX 由 RunLogger 独立记录）。
+        /// </summary>
         public static void Init(string filename)
         {
-            if (logger == null)
+            if (logger != null)
             {
-                var repository = LogManager.CreateRepository("Iot.Web");
-                //指定配置文件
-                string configPath = Path.Combine(AppContext.BaseDirectory, "log4net.config");
+                return;
+            }
+
+            try
+            {
+                ILoggerRepository repository = LogManager.GetRepository(RepositoryName);
+                if (repository == null)
+                {
+                    repository = LogManager.CreateRepository(RepositoryName);
+                }
 
                 // 加载原始配置文件到内存
                 var xmlDoc = new XmlDocument();
-                xmlDoc.Load(configPath);
+                string configPath = Path.Combine(AppContext.BaseDirectory, EmbeddedConfigName);
+                if (File.Exists(configPath))
+                {
+                    xmlDoc.Load(configPath);
+                }
+                else
+                {
+                    using (Stream stream = typeof(LogWriter).Assembly.GetManifestResourceStream(EmbeddedConfigName))
+                    {
+                        if (stream == null)
+                        {
+                            throw new FileNotFoundException("未找到 log4net.config（同级目录与内嵌资源均缺失）", configPath);
+                        }
+                        xmlDoc.Load(stream);
+                    }
+                }
 
                 // 修改 XML 内容
                 var fileNode = xmlDoc.SelectSingleNode("//file");
@@ -66,9 +97,13 @@ namespace WindowsFormsApp1
                     XmlConfigurator.Configure(repository, memoryStream);
                 }
                 logger = LogManager.GetLogger(repository.Name, "RollingLogFileAppender");
-                
             }
-
+            catch (Exception ex)
+            {
+                // 日志初始化失败不得打断连接主流程（TX/RX 由 RunLogger 独立记录）
+                BleDebugger.RunLogger.Error("LogWriter.Init 失败: " + ex.Message);
+                logger = null;
+            }
         }
 
         private static string FormartLog(string throwMsg, Exception ex)

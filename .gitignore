@@ -8,6 +8,7 @@ DOCX/lua_manual_unpacked/
 packages/
 _singlefile/
 dist/
+dist-cli/
 __pycache__/
 *.pyc
 *.exe

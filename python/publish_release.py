@@ -16,19 +16,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CSPROJ = os.path.join(ROOT, 'BleDebugger', 'BleDebugger.csproj')
 DEFAULT_EXE = os.path.join(ROOT, 'BleDebugger.exe')
+CLI_EXE = os.path.join(ROOT, 'BleDebuggerCli.exe')
 ASSET_NAME = 'BleDebugger.exe'
+CLI_ASSET_NAME = 'BleDebuggerCli.exe'
 
 RELEASE_BODY = """蓝牙调试助手 BleDebugger v%s
 
-本次发布（V1.0.0）主要内容：
-- 蓝牙 BLE 设备扫描 / 连接 / 服务与特征值读写 / Notify 订阅
-- Lua 脚本扩展（ble.* / tcp.* API），支持脚本热重载
-- TCP 转发桥接、串口参数读写
-- 独立运行日志：按连接分文件、按设备名隔离，实时落盘、崩溃不丢，出问题直接取日志分析
-- 窗口标题栏与日志首行显示版本号，便于确认版本
-- 全新应用图标（蓝牙主体 + 柴犬角标）
+本次发布主要内容：
+- 新增原生命令行操作，支持 BLE 扫描、GATT 发现、读取、写入和通知。
+- 移除内置脚本编辑器、执行引擎和基于脚本的 TCP 桥接。旧版 run 命令已移除。
+- 改善 GUI 日志滚动和单文件打包时的日志初始化。
 
-Windows x64 单文件版本，下载后直接运行 BleDebugger.exe。"""
+Windows x64 单文件版本，下载后直接运行 BleDebugger.exe（图形界面）或 BleDebuggerCli.exe（命令行）。"""
 
 
 def token_from_git_credential():
@@ -68,33 +67,23 @@ def api(req, token):
         raise RuntimeError('GitHub API HTTP %s: %s' % (e.code, body[:300]))
 
 
-def ensure_release(tag, version, token):
+def create_draft_release(tag, version, token):
     url = 'https://api.github.com/repos/%s/releases' % REPO
-    try:
-        rel = api(urllib.request.Request(url, method='POST', data=json.dumps({
-            'tag_name': tag,
-            'name': 'BleDebugger v%s' % version,
-            'body': RELEASE_BODY % version,
-            'draft': False,
-            'prerelease': False,
-        }).encode('utf-8'), headers={'Content-Type': 'application/json'}), token)
-        return rel['id'], True
-    except RuntimeError as e:
-        if 'HTTP 422' not in str(e):
-            raise
-    rel = api(urllib.request.Request(url + '/tags/' + tag), token)
-    for a in rel.get('assets', []):
-        api(urllib.request.Request('https://api.github.com/repos/%s/releases/assets/%s'
-                                   % (REPO, a['id']), method='DELETE'), token)
-        print('  已删除旧附件：%s' % a['name'])
-    return rel['id'], False
+    rel = api(urllib.request.Request(url, method='POST', data=json.dumps({
+        'tag_name': tag,
+        'name': 'BleDebugger v%s' % version,
+        'body': RELEASE_BODY % version,
+        'draft': True,
+        'prerelease': False,
+    }).encode('utf-8'), headers={'Content-Type': 'application/json'}), token)
+    return rel['id']
 
 
-def upload_asset(release_id, exe_path, token):
-    size = os.path.getsize(exe_path)
+def upload_asset(release_id, file_path, token, asset_name=None):
+    size = os.path.getsize(file_path)
     url = 'https://uploads.github.com/repos/%s/releases/%s/assets?name=%s' % (
-        REPO, release_id, ASSET_NAME)
-    with open(exe_path, 'rb') as f:
+        REPO, release_id, asset_name or ASSET_NAME)
+    with open(file_path, 'rb') as f:
         data = f.read()
     req = urllib.request.Request(url, method='POST', data=data, headers={
         'Content-Type': 'application/octet-stream',
@@ -133,13 +122,23 @@ def main():
         raise SystemExit('没有 token，已取消。')
 
     print('\n[1/2] 准备 Release…')
-    rid, is_new = ensure_release(tag, version, token)
-    print('  Release %s（%s），id=%s' % (tag, '新建' if is_new else '已存在，复用', rid))
+    rid = create_draft_release(tag, version, token)
+    print('  Release %s 草稿 id=%s' % (tag, rid))
 
     print('[2/2] 上传 exe…')
     a = upload_asset(rid, exe, token)
     print('  完成：%s' % a.get('browser_download_url'))
 
+    # 可选：同目录存在 BleDebuggerCli.exe 时一并上传（命令行版）
+    cli_exe = os.path.join(os.path.dirname(os.path.abspath(exe)), CLI_ASSET_NAME)
+    if os.path.isfile(cli_exe) and os.path.abspath(cli_exe) != os.path.abspath(exe):
+        print('  上传命令行版：%s（%.1f MB）' % (CLI_ASSET_NAME, os.path.getsize(cli_exe) / 1048576.0))
+        c = upload_asset(rid, cli_exe, token, CLI_ASSET_NAME)
+        print('  完成：%s' % c.get('browser_download_url'))
+
+    url = 'https://api.github.com/repos/%s/releases/%s' % (REPO, rid)
+    api(urllib.request.Request(url, method='PATCH', data=b'{"draft":false}',
+                              headers={'Content-Type': 'application/json'}), token)
     print('\n发布成功。')
     print('Release 页面：https://github.com/%s/releases/tag/%s' % (REPO, tag))
 

@@ -39,7 +39,6 @@
             send_textBox = new TextBox();
             comboBox_notify = new ComboBox();
             comboBox_wirte = new ComboBox();
-            btnOpenScript = new Button();
             txtFilter = new TextBox();
             comboBox_code = new ComboBox();
             mainPanel = new Panel();
@@ -183,20 +182,8 @@
             comboBox_wirte.Name = "comboBox_wirte";
             comboBox_wirte.Size = new Size(308, 23);
             comboBox_wirte.TabIndex = 37;
-            comboBox_wirte.SelectedIndexChanged += comboBox_wirte_SelectedIndexChanged;
             // 
-            // btnOpenScript
             // 
-            btnOpenScript.Font = new Font("黑体", 9.5F);
-            btnOpenScript.Location = new Point(704, 8);
-            btnOpenScript.Margin = new Padding(3, 2, 3, 2);
-            btnOpenScript.Name = "btnOpenScript";
-            btnOpenScript.Size = new Size(70, 25);
-            btnOpenScript.TabIndex = 44;
-            btnOpenScript.Text = "📜脚本";
-            btnOpenScript.TextAlign = ContentAlignment.BottomCenter;
-            btnOpenScript.UseVisualStyleBackColor = true;
-            btnOpenScript.Click += btnOpenScript_Click;
             // 
             // txtFilter
             // 
@@ -227,7 +214,6 @@
             // 
             mainPanel.Controls.Add(comboBox_code);
             mainPanel.Controls.Add(button2);
-            mainPanel.Controls.Add(btnOpenScript);
             mainPanel.Controls.Add(btnClose);
             mainPanel.Controls.Add(btnConnec);
             mainPanel.Controls.Add(btnStopScan);
@@ -293,7 +279,6 @@
         private System.Windows.Forms.ComboBox comboBox_notify;
         private System.Windows.Forms.ComboBox comboBox_wirte;
         private System.Windows.Forms.Panel mainPanel;
-        private System.Windows.Forms.Button btnOpenScript;
         private System.Windows.Forms.TextBox txtFilter;
         private System.Windows.Forms.Button button2;
         private System.Windows.Forms.ComboBox comboBox_code;

@@ -19,18 +19,11 @@ using System.Security.Cryptography;
 using System.IO;
 using System.Text.RegularExpressions;
 using Windows.Storage.Streams;
-using MoonSharp.Interpreter;
 using BleDebugger;
 namespace BlueTooth_Connection
 {
     public partial class ConnectionFrm : Form
     {
-        // ========== Lua 引擎相关字段 ==========
-        private LuaEngine _luaEngine;
-        private BleApiBridge _bleApiBridge;
-        private TcpBridge _tcpBridge;
-        private LuaEdit _scriptWindow;  // 独立的脚本窗口
-        private Script _script;  // Lua 脚本实例
 
         private bool _connectInProgress;  // 防止 Connect_Device 并发重复调用
         // =====================================
@@ -228,23 +221,6 @@ namespace BlueTooth_Connection
         private BluetoothLEDevice CurrentDevice = null;
         private List<GattDeviceService> _connectedServices = new List<GattDeviceService>();  // 保存已连接的服务，断开时关闭
 
-        /// <summary>
-        /// 是否已连接蓝牙设备（供 Lua 脚本编辑器判断）
-        /// </summary>
-        public bool IsDeviceConnected => CurrentDevice != null && CurrentDevice.ConnectionStatus == BluetoothConnectionStatus.Connected;
-
-        /// <summary>
-        /// 获取当前已连接设备的 MAC 地址（6 字节大端序）
-        /// 未连接时返回 null
-        /// </summary>
-        public byte[] GetConnectedMacBytes()
-        {
-            if (CurrentDevice == null) return null;
-            ulong addr = CurrentDevice.BluetoothAddress;
-            byte[] bytes = BitConverter.GetBytes(addr & 0xFFFFFFFFFFFF).Take(6).Reverse().ToArray();
-            return bytes;
-        }
-
         ConcurrentDictionary<ulong, int> listview_indexs = new ConcurrentDictionary<ulong, int>();
         public ConcurrentDictionary<Guid, GattCharacteristic> WriteCharacteristicList = new ConcurrentDictionary<Guid, GattCharacteristic>();
         public ConcurrentDictionary<Guid, GattCharacteristic> NotifyCharacteristicList = new ConcurrentDictionary<Guid, GattCharacteristic>();
@@ -279,7 +255,6 @@ namespace BlueTooth_Connection
 
         // 设备列表刷新限流时间戳（避免每条广播都重建 ComboBox 把 UI 线程打爆）
         private long _lastListRefreshTicks = 0;
-        // 设备集合是否发生变化（新设备/改名），仅脏时才重建下拉框并触发 onDeviceFound
         private bool _deviceListDirty = false;
 
         // 设备下拉框显示内容的稳定指纹（MAC+RSSI分桶），仅当指纹变化才真正重建 ComboBox，
@@ -312,74 +287,7 @@ namespace BlueTooth_Connection
             Watcher.Received += OnAdvertisementReceived;
             RunTask();
 
-            // ========== 初始化 Lua 引擎 ==========
-            InitLuaEngine();
         }
-
-        private void InitLuaEngine()
-        {
-            try
-            {
-                _bleApiBridge = new BleApiBridge(this);
-                _luaEngine = new LuaEngine(_bleApiBridge);
-
-                // 获取 Lua Script 实例
-                _script = _luaEngine.GetScript();
-
-                // 设置 BLE API 的脚本实例
-                _bleApiBridge.SetScript(_script);
-
-                // 注册 BLE API
-                _luaEngine.RegisterBleApi(_bleApiBridge);
-
-                // 注册 TCP 桥接
-                _tcpBridge = new TcpBridge();
-                _luaEngine.RegisterTcpBridge(_tcpBridge);
-
-
-
-                // Lua 日志只在脚本编辑器窗口显示，不输出到主窗体
-
-                AppendLog("Lua 引擎初始化完成");
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"Lua 引擎初始化失败: {ex.Message}", level: "E");
-            }
-        }
-
-        /// <summary>
-        /// 打开脚本编辑器窗口
-        /// </summary>
-        private void btnOpenScript_Click(object sender, EventArgs e)
-        {
-            // 如果窗口已存在且未关闭，则激活并显示
-            if (_scriptWindow != null && !_scriptWindow.IsDisposed)
-            {
-                CenterFormOnRightHalf(_scriptWindow);
-                _scriptWindow.Activate();
-                _scriptWindow.Show();
-                return;
-            }
-
-            // 创建新的脚本窗口，出现在屏幕右半边居中
-            _scriptWindow = new LuaEdit(_luaEngine, _bleApiBridge);
-            CenterFormOnRightHalf(_scriptWindow);
-            // 脚本窗口日志只在自身显示，不输出到主窗体
-            _scriptWindow.Show();
-        }
-
-        /// <summary>
-        /// 将指定窗体定位到屏幕右半边：上下居中，左边缘贴屏幕中心线
-        /// </summary>
-        private void CenterFormOnRightHalf(Form form)
-        {
-            var screen = Screen.FromHandle(this.Handle).WorkingArea;
-            form.StartPosition = FormStartPosition.Manual;
-            form.Left = screen.Left + screen.Width / 2;
-            form.Top = screen.Top + (screen.Height - form.Height) / 2;
-        }
-
 
         // ---- 性能优化：日志批量刷新 ----
         // 扫描/Notify 回调频率极高，若每条都 BeginInvoke+AppendText，Win11 下大文本框整框重绘会严重卡顿。
@@ -406,6 +314,9 @@ namespace BlueTooth_Connection
             else RunLogger.Info(message);
         }
 
+        private const int LOG_TEXT_LIMIT = 20000;
+        private const int LOG_TEXT_KEEP = 16000;
+
         private void LogFlushTimer_Tick(object sender, EventArgs e)
         {
             if (_logQueue.IsEmpty || Log_textBox == null || Log_textBox.IsDisposed) return;
@@ -413,9 +324,29 @@ namespace BlueTooth_Connection
             var sb = new StringBuilder();
             while (_logQueue.TryDequeue(out var s)) sb.Append(s);
 
-            // 超过长度限制时整体清空，避免无限增长
-            if (Log_textBox.TextLength > 20000) Log_textBox.Clear();
+            // 用户正在回看历史时不要抢滚动位置；停在底部才自动跟随最新日志。
+            bool followTail = Log_textBox.SelectionStart == Log_textBox.TextLength;
             Log_textBox.AppendText(sb.ToString());
+
+            // 必须先追加再裁剪旧内容。原先在追加前 Clear，超长后会不断整窗清空，
+            // 新日志被顶出可视区，表现为“磁盘日志持续增长，GUI 却看不到日志”。
+            if (Log_textBox.TextLength > LOG_TEXT_LIMIT)
+            {
+                int cut = Log_textBox.TextLength - LOG_TEXT_KEEP;
+                int lineEnd = Log_textBox.Text.IndexOf('\n', cut);
+                if (lineEnd >= 0 && lineEnd < Log_textBox.TextLength - 1)
+                    cut = lineEnd + 1;
+                Log_textBox.Text = Log_textBox.Text.Substring(cut);
+                Log_textBox.SelectionStart = 0;
+                Log_textBox.SelectionLength = 0;
+            }
+
+            if (followTail)
+            {
+                Log_textBox.SelectionStart = Log_textBox.TextLength;
+                Log_textBox.SelectionLength = 0;
+                Log_textBox.ScrollToCaret();
+            }
         }
 
         /// <summary>
@@ -802,7 +733,6 @@ namespace BlueTooth_Connection
                 // 关键点：空名称（仅广播包、尚无扫描回复）绝不能把已获得的真实名称覆盖回 MAC，
                 // 否则主动扫描下每条无名称广播都会把真实名刷回 MAC，导致名称反复丢失。
                 bool isDeviceDirty = _allDevices.TryAdd(address, new DeviceInfo(address, resolvedName) { Rssi = rssi });
-                bool luaNotify = isDeviceDirty; // 新设备才通知 Lua 回调
                 if (!isDeviceDirty)
                 {
                     var existing = _allDevices[address];
@@ -811,7 +741,6 @@ namespace BlueTooth_Connection
                     {
                         _allDevices[address] = new DeviceInfo(address, resolvedName) { Rssi = rssi };
                         isDeviceDirty = true; // 名称变化也视为脏
-                        luaNotify = true;     // 名称变化也通知 Lua
                     }
                     else if (existing.Rssi != rssi)
                     {
@@ -823,12 +752,7 @@ namespace BlueTooth_Connection
                     }
                 }
 
-                // 新设备/改名才触发 Lua 回调（避免每条广播都往 Lua 队列灌数据）；
                 // 纯信号强度变化不通知，只标记列表需在节流周期内重建。
-                if (luaNotify)
-                {
-                    _bleApiBridge?.NotifyDeviceFound(eventArgs, address, string.IsNullOrEmpty(name) ? address : name);
-                }
                 if (isDeviceDirty)
                 {
                     _deviceListDirty = true;
@@ -1092,7 +1016,6 @@ namespace BlueTooth_Connection
                         var services = asyncInfo.GetResults().Characteristics;
                         foreach (var c in services)
                         {
-                            // 保存到完整列表（Lua 查询用）
                             AllCharacteristics.Add((serviceUuid, c.Uuid.ToString(), c.CharacteristicProperties));
 
                             if ((c.CharacteristicProperties & (GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse)) != 0)
@@ -1393,26 +1316,6 @@ namespace BlueTooth_Connection
             Notify();
         }
 
-        private void comboBox_wirte_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            // 同步当前选中的 Write Service/Characteristic 到 BleApiBridge（供 TCP 桥接使用）
-            if (comboBox_wirte.SelectedIndex >= 0 && comboBox_wirte.SelectedItem is string charUuid)
-            {
-                // 从 AllCharacteristics 中查找对应的 serviceUuid
-                foreach (var item in AllCharacteristics)
-                {
-                    if (string.Equals(item.charUuid, charUuid, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _bleApiBridge.WriteService = item.serviceUuid;
-                        _bleApiBridge.WriteCharacteristic = item.charUuid;
-                        return;
-                    }
-                }
-            }
-            _bleApiBridge.WriteService = null;
-            _bleApiBridge.WriteCharacteristic = null;
-        }
-
         private void textBox2_TextChanged(object sender, EventArgs e)
         {
 
@@ -1423,529 +1326,6 @@ namespace BlueTooth_Connection
 
         }
 
-        // ========== 供 Lua 引擎调用的公共方法 ==========
-
-        /// <summary>
-        /// 获取 Lua 脚本引擎（用于创建 Lua table）
-        /// </summary>
-        public Script LuaScript => _script;
-
-        /// <summary>
-        /// 获取已扫描到的设备数量
-        /// </summary>
-        public int GetDeviceCount()
-        {
-            return ComboBox_Mac?.Items.Count ?? 0;
-        }
-
-        /// <summary>
-        /// 扫描 BLE 设备
-        /// </summary>
-        public void ScanBleDevice(int timeoutMs = 5000)
-        {
-            if (Watcher == null) return;
-
-            listview_indexs.Clear();
-            Watcher.Start();
-            if (Log_textBox != null)
-                Log_textBox.Clear();
-            if (ComboBox_Mac != null)
-                ComboBox_Mac.Items.Clear();
-            BtnScan.Enabled = false;
-            btnClose.Enabled = false;
-            btnStopScan.Enabled = true;
-
-            // 延迟停止扫描
-            Task.Run(async () =>
-            {
-                await Task.Delay(timeoutMs);
-                Watcher.Stop();
-                PostToUI(() =>
-                {
-                    if (BtnScan != null && !BtnScan.IsDisposed) BtnScan.Enabled = true;
-                    if (btnStopScan != null && !btnStopScan.IsDisposed) btnStopScan.Enabled = false;
-                });
-            });
-        }
-
-        /// <summary>
-        /// 启动扫描（供 Lua 调用）
-        /// </summary>
-        public void StartScanBle()
-        {
-            if (Watcher == null) return;
-            if (Watcher.Status == BluetoothLEAdvertisementWatcherStatus.Started) return;
-            Watcher.Start();
-        }
-
-        /// <summary>
-        /// 停止扫描（供 Lua 调用）
-        /// </summary>
-        public void StopScanBle()
-        {
-            if (Watcher == null) return;
-            if (Watcher.Status == BluetoothLEAdvertisementWatcherStatus.Stopped) return;
-            Watcher.Stop();
-        }
-
-        /// <summary>
-        /// 连接指定 MAC 地址的设备
-        /// </summary>
-        public void ConnectDevice(string macAddress)
-        {
-            if (string.IsNullOrEmpty(macAddress)) return;
-
-            try
-            {
-                Watcher.Stop();
-                PostToUI(() =>
-                {
-                    btnClose.Enabled = true;
-                    BtnScan.Enabled = false;
-                    btnStopScan.Enabled = false;
-                    btnConnec.Enabled = false;
-                });
-
-                ulong address = 0;
-                string[] s = macAddress.Split(':');
-                if (s.Length == 6)
-                {
-                    string str = s[5] + s[4] + s[3] + s[2] + s[1] + s[0];
-                    byte[] bytes = Enumerable.Range(0, str.Length)
-                             .Where(x => x % 2 == 0)
-                             .Select(x => Convert.ToByte(str.Substring(x, 2), 16))
-                             .Concat(new byte[2])
-                             .ToArray();
-                    address = BitConverter.ToUInt64(bytes, 0);
-                }
-                else
-                {
-                    AppendLog($"MAC 地址格式错误: {macAddress}", level: "W");
-                    return;
-                }
-
-                BluetoothLEDevice.FromBluetoothAddressAsync(address).Completed = (asyncInfo, asyncStatus) =>
-                {
-                    if (asyncStatus == AsyncStatus.Completed && asyncInfo.GetResults() != null)
-                    {
-                        Connect_Device(asyncInfo.GetResults());
-                    }
-                    else
-                    {
-                        AppendLog("连接设备失败", level: "E");
-                    }
-                };
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"连接失败: {ex.Message}", level: "E");
-            }
-        }
-
-        /// <summary>
-        /// 发现服务和特征值
-        /// </summary>
-        public void DiscoverServices()
-        {
-            if (CurrentDevice != null)
-            {
-                Connect_Device(CurrentDevice);
-            }
-        }
-
-        /// <summary>
-        /// 获取所有已发现 characteristic，按属性过滤
-        /// filter 支持的值: "read", "write", "writeWithoutResponse", "notify", "indicate", "broadcast",
-        ///                   "extendedProperties", "writableAuxiliaries"（不区分大小写），或传入 "all" / "" 返回全部
-        /// </summary>
-        public List<(string serviceUuid, string charUuid, GattCharacteristicProperties props)> GetCharacteristicsInfo(string filter = "")
-        {
-            if (string.IsNullOrWhiteSpace(filter) || filter.Equals("all", StringComparison.OrdinalIgnoreCase))
-            {
-                return new List<(string, string, GattCharacteristicProperties)>(AllCharacteristics);
-            }
-
-            filter = filter.Trim().ToLowerInvariant();
-            GattCharacteristicProperties? matchFlag = null;
-
-            switch (filter)
-            {
-                case "read":                     matchFlag = GattCharacteristicProperties.Read; break;
-                case "write":                    matchFlag = GattCharacteristicProperties.Write; break;
-                case "writewithoutresponse":     matchFlag = GattCharacteristicProperties.WriteWithoutResponse; break;
-                case "notify":                   matchFlag = GattCharacteristicProperties.Notify; break;
-                case "indicate":                 matchFlag = GattCharacteristicProperties.Indicate; break;
-                case "broadcast":                matchFlag = GattCharacteristicProperties.Broadcast; break;
-                case "extendedproperties":       matchFlag = GattCharacteristicProperties.ExtendedProperties; break;
-                case "writableauxiliaries":      matchFlag = GattCharacteristicProperties.WritableAuxiliaries; break;
-            }
-
-            if (!matchFlag.HasValue)
-                return new List<(string, string, GattCharacteristicProperties)>();
-
-            var result = new List<(string, string, GattCharacteristicProperties)>();
-            foreach (var item in AllCharacteristics)
-            {
-                if ((item.props & matchFlag.Value) != 0)
-                {
-                    result.Add(item);
-                }
-            }
-            return result;
-        }
-
-        /// <summary>
-        /// 将 GattCharacteristicProperties 转为可读字符串
-        /// </summary>
-        private static string PropsToString(GattCharacteristicProperties props)
-        {
-            var flags = new List<string>();
-            if ((props & GattCharacteristicProperties.Read) != 0)                       flags.Add("Read");
-            if ((props & GattCharacteristicProperties.Write) != 0)                      flags.Add("Write");
-            if ((props & GattCharacteristicProperties.WriteWithoutResponse) != 0)       flags.Add("WriteWithoutResponse");
-            if ((props & GattCharacteristicProperties.Notify) != 0)                     flags.Add("Notify");
-            if ((props & GattCharacteristicProperties.Indicate) != 0)                   flags.Add("Indicate");
-            if ((props & GattCharacteristicProperties.Broadcast) != 0)                  flags.Add("Broadcast");
-            if ((props & GattCharacteristicProperties.ExtendedProperties) != 0)         flags.Add("ExtendedProperties");
-            if ((props & GattCharacteristicProperties.WritableAuxiliaries) != 0)        flags.Add("WritableAuxiliaries");
-            return string.Join("|", flags);
-        }
-
-        /// <summary>
-        /// 写入数据到指定特征值
-        /// </summary>
-        public void WriteData(string serviceUuid, string charUuid, byte[] data)
-        {
-            try
-            {
-                Guid guid = Guid.Parse(charUuid);
-                WriteCharacteristicList.TryGetValue(guid, out GattCharacteristic writerGatt);
-                if (writerGatt != null)
-                {
-                    var result = writerGatt.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(data)).Status;
-                    if (result == Windows.Foundation.AsyncStatus.Started)
-                    {
-                        AppendLog($"写入成功: {BitConverter.ToString(data)}");
-                    }
-                    else
-                    {
-                        AppendLog($"写入失败", level: "E");
-                    }
-                }
-                else
-                {
-                    AppendLog($"未找到特征值: {charUuid}", level: "W");
-                }
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"写入错误: {ex.Message}", level: "E");
-            }
-        }
-
-        /// <summary>
-        /// 读取特征值数据
-        /// </summary>
-        public byte[] ReadData(string serviceUuid, string charUuid)
-        {
-            try
-            {
-                Guid guid = Guid.Parse(charUuid);
-                WriteCharacteristicList.TryGetValue(guid, out GattCharacteristic readerGatt);
-                if (readerGatt != null)
-                {
-                    byte[] data = null;
-                    readerGatt.ReadValueAsync().Completed = (asyncInfo, asyncStatus) =>
-                    {
-                        if (asyncStatus == AsyncStatus.Completed)
-                        {
-                            CryptographicBuffer.CopyToByteArray(asyncInfo.GetResults().Value, out data);
-                            if (data != null)
-                                AppendLog($"读取成功: {BitConverter.ToString(data)}");
-                        }
-                    };
-                    return data ?? new byte[0];
-                }
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"读取错误: {ex.Message}", level: "E");
-            }
-            return new byte[0];
-        }
-
-        /// <summary>
-        /// 断开设备连接
-        /// </summary>
-        public void DisconnectDevice()
-        {
-            btnClose_Click(null, null);
-        }
-
-        /// <summary>
-        /// 完全重置 BLE 状态（用于 Lua 脚本停止时重置）
-        /// 断开连接、关闭 Notify、清空特征列表、停止扫描、清空设备列表
-        /// 不触发 UI 按钮状态的大幅变化（保持 UI 相对稳定）
-        /// </summary>
-        public void ResetBleState()
-        {
-            _connectInProgress = false;
-            RunLogger.EndConnection();   // Lua 重置断开：收尾连接日志
-            // 1. 关闭 Notify
-            if (notifyGatt != null)
-            {
-                try
-                {
-                    _ = notifyGatt.WriteClientCharacteristicConfigurationDescriptorAsync(
-                        GattClientCharacteristicConfigurationDescriptorValue.None);
-                    notifyGatt.ValueChanged -= NotifyGatt_ValueChanged;
-                }
-                catch { }
-                notifyGatt = null;
-            }
-
-            // 2. 关闭所有 GATT 服务
-            foreach (var service in _connectedServices)
-            {
-                try { service.Dispose(); } catch { }
-            }
-            _connectedServices.Clear();
-
-            // 3. 断开设备连接
-            if (CurrentDevice != null)
-            {
-                try
-                {
-                    CurrentDevice.ConnectionStatusChanged -= CurrentDevice_ConnectionStatusChanged;
-                    CurrentDevice.Dispose();
-                }
-                catch { }
-                CurrentDevice = null;
-            }
-
-            // 4. 清空特征列表
-            NotifyCharacteristicList.Clear();
-            WriteCharacteristicList.Clear();
-            AllCharacteristics.Clear();
-
-            // 5. 停止扫描
-            Watcher.Stop();
-
-            // 6. 清空设备列表
-            _allDevices.Clear();
-            ComboBox_Mac.Items.Clear();
-            listview_indexs.Clear();
-
-            // 7. 重置按钮状态（保留扫描按钮可用）
-            btnClose.Enabled = false;
-            btnConnec.Enabled = false;
-            btnStopScan.Enabled = false;
-            BtnScan.Enabled = true;
-            button_send.Enabled = false;
-            comboBox_notify.Items.Clear();
-            comboBox_wirte.Items.Clear();
-            ComboBox_Mac.Text = string.Empty;
-            txtFilter.Clear();
-            UpdateCharHintLabels();
-        }
-
-        /// <summary>
-        /// 获取最后接收到的数据
-        /// </summary>
-        public byte[] GetLastReceivedData()
-        {
-            // TODO: 实现数据缓存逻辑
-            return new byte[0];
-        }
-
-        /// <summary>
-        /// 等待通知数据（带超时）
-        /// </summary>
-        public byte[] WaitForNotify(int timeoutMs)
-        {
-            // TODO: 实现等待通知逻辑
-            return new byte[0];
-        }
-
-        // ==================== 新增：Notify/Indicate / 连接参数 / 配对 ====================
-
-        private Action<byte[]> _notifyCallback;  // Lua 回调：收到 Notify 数据时触发
-
-        /// <summary>
-        /// 启用 Notify 或 Indicate 监听（供 Lua 调用，类似 onDeviceFound 的回调模式）
-        /// </summary>
-        /// <param name="charUuid">特征值 UUID</param>
-        /// <param name="useIndicate">true=Indicate, false=Notify</param>
-        /// <returns>true=成功启动, false=失败</returns>
-        public bool EnableNotify(string charUuid, bool useIndicate)
-        {
-            if (string.IsNullOrEmpty(charUuid)) return false;
-
-            try
-            {
-                Guid guid = Guid.Parse(charUuid);
-                if (!NotifyCharacteristicList.TryGetValue(guid, out GattCharacteristic targetChar))
-                {
-                    // 尝试从 AllCharacteristics 中查找（支持 Indicate 类型的特征值也在这里）
-                    foreach (var item in AllCharacteristics)
-                    {
-                        if (string.Equals(item.charUuid, charUuid, StringComparison.OrdinalIgnoreCase))
-                        {
-                            // 在 WriteCharacteristicList 中再找一次（NotifyCharacteristicList 可能只存了 Notify 类型的）
-                            Guid itemGuid = Guid.Parse(item.charUuid);
-                            if (!NotifyCharacteristicList.TryGetValue(itemGuid, out targetChar))
-                            {
-                                // 尝试从 WriteCharacteristicList 中找（某些特征值同时有 Write 和 Notify 属性）
-                                WriteCharacteristicList.TryGetValue(itemGuid, out targetChar);
-                            }
-                            break;
-                        }
-                    }
-                }
-
-                if (targetChar == null)
-                {
-                    AppendLog($"未找到特征值: {charUuid}", level: "W");
-                    return false;
-                }
-
-                // 先取消旧订阅
-                if (notifyGatt != null)
-                    notifyGatt.ValueChanged -= NotifyGatt_ValueChanged;
-                notifyGatt = targetChar;
-
-                var cccdType = useIndicate
-                    ? GattClientCharacteristicConfigurationDescriptorValue.Indicate
-                    : GattClientCharacteristicConfigurationDescriptorValue.Notify;
-
-                string modeStr = useIndicate ? "Indicate" : "Notify";
-                AppendLog($"正在打开{modeStr} [{charUuid}]...");
-
-                targetChar.ValueChanged -= LuaNotify_ValueChanged;
-                targetChar.ValueChanged += LuaNotify_ValueChanged;
-
-                targetChar.WriteClientCharacteristicConfigurationDescriptorAsync(cccdType).Completed =
-                    (asyncInfo, asyncStatus) =>
-                    {
-                        PostToUI(() =>
-                        {
-                            if (asyncStatus == AsyncStatus.Completed)
-                            {
-                                // 注意：asyncInfo 已是 Completed 状态，GetResults() 立即返回同一结果。
-                                // 原 do…while(Unreachable) 在设备不可达时会无限自旋并卡死 UI 线程，
-                                // 因此只取一次结果，不可达时按失败处理而非重试。
-                                GattCommunicationStatus status = asyncInfo.GetResults();
-
-                                if (status == GattCommunicationStatus.Unreachable)
-                                    AppendLog($"[{charUuid}] {modeStr} 特征值不可用", level: "E");
-                                else
-                                    AppendLog($"[{charUuid}] {modeStr} 已启用，开始监听！！！");
-                            }
-                        });
-                    };
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"EnableNotify 错误: {ex.Message}", level: "E");
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Notify 数据回调（Lua 模式）—— 收到数据后通过 BleApiBridge 触发 Lua 回调
-        /// 注意：Lua 模式下数据只走 Lua 回调，不写入主窗体日志（避免重复输出）
-        /// </summary>
-        private void LuaNotify_ValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
-        {
-            byte[] data = null;
-            CryptographicBuffer.CopyToByteArray(args.CharacteristicValue, out data);
-            data = data ?? new byte[0];
-
-            // 触发 Lua 回调（如果设置了的话）
-            // 数据由 Lua 脚本决定如何处理（print/tcp.send/其他）
-            _notifyCallback?.Invoke(data);
-        }
-
-        /// <summary>
-        /// 设置 Notify 数据接收回调（由 BleApiBridge 调用设置）
-        /// </summary>
-        public void SetNotifyCallback(Action<byte[]> callback)
-        {
-            _notifyCallback = callback;
-        }
-
-        /// <summary>
-        /// 请求更新 BLE 连接参数（连接间隔、从机延迟、链路超时）。
-        /// 注意：Windows BLE API 在 Windows 10 SDK 17763 中不提供 PreferredConnectionParameters，
-        /// 此功能需要 Windows 11 (SDK 22000+) 或通过设备特有的 GATT 特征写入实现。
-        /// </summary>
-        public bool SetConnectionParameters(ushort connectionInterval, ushort slaveLatency, ushort linkTimeout)
-        {
-            if (CurrentDevice == null)
-            {
-                AppendLog("未连接设备，无法设置连接参数", level: "W");
-                return false;
-            }
-
-            AppendLog($"连接参数请求: Interval={connectionInterval}({connectionInterval * 1.25}ms), Latency={slaveLatency}, Timeout={linkTimeout * 10}ms");
-            AppendLog("当前 Windows SDK 版本不支持 PreferredConnectionParameters API，请通过设备特有的 GATT 特征写入来设置连接参数", level: "W");
-            return false;
-        }
-
-        /// <summary>
-        /// 发起蓝牙配对请求（显示系统配对对话框）。
-        /// </summary>
-        public void PairDevice()
-        {
-            if (CurrentDevice == null)
-            {
-                AppendLog("未连接设备，无法发起配对", level: "W");
-                return;
-            }
-
-            try
-            {
-                AppendLog("正在发起配对请求...");
-
-                var pairing = CurrentDevice.DeviceInformation.Pairing;
-                if (pairing.IsPaired)
-                {
-                    AppendLog("设备已配对");
-                    return;
-                }
-
-                // 调用无参数的 PairAsync（系统弹出配对对话框）
-                pairing.PairAsync().Completed = (asyncInfo, asyncStatus) =>
-                {
-                    PostToUI(() =>
-                    {
-                        if (asyncStatus == AsyncStatus.Completed)
-                        {
-                            var result = asyncInfo.GetResults();
-                            AppendLog($"配对完成: {result.Status}");
-                        }
-                        else
-                        {
-                            AppendLog($"配对异常: {asyncStatus}", level: "E");
-                        }
-                    });
-                };
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"PairDevice 异常: {ex.Message}", level: "E");
-            }
-        }
-
-        // ==================== end 新增 ====================
-
-        private void _scriptPanel_Load(object sender, EventArgs e)
-        {
-
-        }
-        
         private bool _filterUpdating = false;
 
         /// <summary>

@@ -12,7 +12,7 @@ namespace BleDebugger
     /// 独立运行日志：与 log4net 完全隔离，程序启动即写，逐条实时落盘。
     ///
     /// 双通道：
-    ///   session 日志 —— 全局事件（启动/扫描/Lua/异常/未连接操作），一天一个目录，
+    ///   session 日志 —— 全局事件（启动/扫描/异常/未连接操作），一天一个目录，
     ///                    logs/yyyy-MM-dd/session_HHmmss.log
     ///   conn 日志   —— 仅连接成功后建立，记录该次连接的完整数据流，
     ///                    logs/yyyy-MM-dd/conn_设备名_MAC_日期_时间_序号[_pN].log

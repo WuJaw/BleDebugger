@@ -11,11 +11,11 @@
     <ApplicationIcon>favicon.ico</ApplicationIcon>
     <StartupObject>BleDebugger.Program</StartupObject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- 版本信息：AssemblyVersion / FileVersion / 产品版本统一为 1.0.0 -->
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <ProductVersion>1.0.0</ProductVersion>
+    <!-- 版本信息：AssemblyVersion / FileVersion / 产品版本统一为 1.0.1 -->
+    <Version>1.0.1</Version>
+    <AssemblyVersion>1.0.1.0</AssemblyVersion>
+    <FileVersion>1.0.1.0</FileVersion>
+    <ProductVersion>1.0.1</ProductVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>蓝牙调试助手 BleDebugger</AssemblyTitle>
     <Product>蓝牙调试助手 BleDebugger</Product>
@@ -23,23 +23,17 @@
 
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="8.0.0" />
-    <PackageReference Include="Vax-FCTB" Version="2.17.0.203" />
     <PackageReference Include="log4net" Version="2.0.17" />
-    <PackageReference Include="MoonSharp" Version="2.0.0" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Cli\ 目录属于命令行项目 BleDebuggerCli（无界面），不编进 GUI 主程序 -->
+    <Compile Remove="Cli\**\*.cs" />
     <Compile Update="ConnectionFrm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Update="ConnectionFrm.Designer.cs">
       <DependentUpon>ConnectionFrm.cs</DependentUpon>
-    </Compile>
-    <Compile Update="LUAForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Update="LUAForm.Designer.cs">
-      <DependentUpon>LUAForm.cs</DependentUpon>
     </Compile>
 
   </ItemGroup>
@@ -48,9 +42,6 @@
     <EmbeddedResource Update="ConnectionFrm.resx">
       <DependentUpon>ConnectionFrm.cs</DependentUpon>
     </EmbeddedResource>
-    <EmbeddedResource Update="LUAForm.resx">
-      <DependentUpon>LUAForm.cs</DependentUpon>
-    </EmbeddedResource>
 
   </ItemGroup>
 
@@ -58,6 +49,9 @@
     <None Update="log4net.config">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <EmbeddedResource Include="log4net.config">
+      <LogicalName>log4net.config</LogicalName>
+    </EmbeddedResource>
     <None Update="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
@@ -82,10 +76,4 @@
     <Content Include="favicon.ico" />
   </ItemGroup>
 
-  <!-- 测试用例脚本：编译时复制到输出目录，保证"测试用例"菜单可用 -->
-  <ItemGroup>
-    <Content Include="Lua\**\*.lua">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
 </Project>

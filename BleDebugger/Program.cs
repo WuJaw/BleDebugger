@@ -40,7 +40,7 @@ namespace BleDebugger
             // 独立运行日志（与 log4net 隔离）：启动即建文件，出问题直接取 logs/run_*.log 分析
             RunLogger.Init();
 
-            // 全局未捕获异常兜底：避免 Lua 线程 / TCP 接收线程 / ValueChanged 回调中
+            // 全局未捕获异常兜底：避免 ValueChanged 回调中
             // 的未处理异常直接让整个进程崩溃而无任何提示。
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
